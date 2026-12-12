@@ -1,6 +1,6 @@
 cask "mihrab" do
-  version "2.43.0"
-  sha256 "3e78b50e28453e7124e562d1d4c59df6679eae625d5e461ced614eb324c716df"
+  version "2.44.0"
+  sha256 "ec4662e324405508e7b9c89795313304a1cafd586410d03e904a6779b49f1dae"
 
   url "https://github.com/MihrabHQ/Mihrab/releases/download/v#{version}/Mihrab-macOS-#{version}.zip"
   name "Mihrab"
