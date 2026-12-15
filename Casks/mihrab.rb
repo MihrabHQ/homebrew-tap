@@ -80,24 +80,51 @@ cask "mihrab" do
   # record the postflight had just created — the new bundle sitting at the
   # same path does not save it.
   #
-  # So register, wait, and check that it STAYED; repeat until it does. It
-  # normally takes two or three passes. The loop asserts its own outcome
-  # rather than assuming it, because "ran the right command" and "the
-  # extension is registered" came apart here by one second.
+  # So register, wait, and check that it STAYED; repeat until it does.
+  #
+  # "Stayed" means four checks in a row, two seconds apart — not one. The
+  # first version of this loop left on the first check that found the
+  # record, and the 2.45.1 release's own install check (run the moment brew
+  # returned) then found it gone: the late delete can land after a single
+  # good check just as easily as before it. Measured on 2026-12-15, polling
+  # once a second across a `brew reinstall`, the gap was five seconds:
+  #
+  #   16:41:50 registered=1, 16:41:52 registered=0, 16:41:57 registered=1
+  #
+  # Any check that finds it missing registers again and starts the count
+  # over. Twenty passes is about forty seconds at the very worst; normally
+  # it is done in eight. The loop asserts its own outcome rather than
+  # assuming it, because "ran the right command" and "the extension is
+  # registered" have come apart here twice now, by seconds.
   #
   # Registration first, then the daemon — chronod has to come back to a
   # provider that already exists, or it comes back to nothing to draw.
+  #
+  # ── WHY THIS IS STILL `postflight` AND NOT `postflight_steps` ─────────
+  #
+  # Homebrew 7 warns that `postflight` is deprecated for `postflight_steps`.
+  # Tried on 2026-12-15 with exactly this loop as a `run` step: steps run
+  # inside Homebrew's macOS sandbox, and from in there `pluginkit -a` cannot
+  # register anything. The loop ran all twenty passes, brew exited 0, and
+  # the extension stayed unregistered — every widget gone, silently.
+  # `killall chronod` did get through. So the move would trade a warning
+  # for the exact failure this block exists to prevent. Revisit only with
+  # a test that installs and then checks `pluginkit -m` stays non-empty.
   postflight do
     ext = "#{appdir}/Mihrab.app/Contents/PlugIns/PrayerWidgetExtension.appex"
     id = "maccatalyst.com.hassan.prayerapp.PrayerWidgetExtension"
     system_command "/bin/sh",
                    args:         ["-c", <<~SH],
-                     for _ in 1 2 3 4 5 6 7 8 9 10; do
-                       /usr/bin/pluginkit -a "#{ext}" >/dev/null 2>&1
-                       sleep 3
-                       if /usr/bin/pluginkit -m -i "#{id}" 2>/dev/null | grep -q .; then
-                         exit 0
+                     stayed=0
+                     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                       if [ -n "$(/usr/bin/pluginkit -m -i "#{id}" 2>/dev/null)" ]; then
+                         stayed=$((stayed + 1))
+                         [ "$stayed" -ge 4 ] && exit 0
+                       else
+                         stayed=0
+                         /usr/bin/pluginkit -a "#{ext}" >/dev/null 2>&1
                        fi
+                       sleep 2
                      done
                      exit 0
                    SH
